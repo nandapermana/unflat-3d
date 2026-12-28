@@ -21,6 +21,7 @@ Everything runs on your own computer. No paid AI service is used.
 | Before | Figurine | 3D shape | Skeleton | After |
 |---|---|---|---|---|
 | ![Drawing of the girl with ram horns](docs/ram-drawing.jpg) | ![T-pose figurine of the girl with ram horns](docs/ram-figurine.jpg) | ![The girl with ram horns as a grey 3D shape](docs/ram-shape.jpg) | ![The bones inside the girl with ram horns](docs/ram-skeleton.jpg) | ![The girl with ram horns looks around, blinks and smiles](docs/ram-avatar.webp) |
+| ![Drawing of the girl with pink twin tails](docs/pink-drawing.jpg) | ![T-pose figurine of the girl with pink twin tails](docs/pink-figurine.jpg) | ![The girl with pink twin tails as a grey 3D shape](docs/pink-shape.jpg) | ![The bones inside the girl with pink twin tails](docs/pink-skeleton.jpg) | ![The girl with pink twin tails looks around, blinks and smiles](docs/pink-avatar.webp) |
 | ![Drawing of the girl with rabbit ears](docs/rabbit-drawing.jpg) | ![T-pose figurine of the girl with rabbit ears](docs/rabbit-figurine.jpg) | ![The girl with rabbit ears as a grey 3D shape](docs/rabbit-shape.jpg) | ![The bones inside the girl with rabbit ears](docs/rabbit-skeleton.jpg) | ![The girl with rabbit ears looks around, blinks and smiles](docs/rabbit-avatar.webp) |
 
 ## Requirements
