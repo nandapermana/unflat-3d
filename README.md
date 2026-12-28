@@ -21,6 +21,7 @@ Everything runs on your own computer. No paid AI service is used.
 | Before | Figurine | 3D shape | Skeleton | After |
 |---|---|---|---|---|
 | ![Drawing of the girl with ram horns](docs/ram-drawing.jpg) | ![T-pose figurine of the girl with ram horns](docs/ram-figurine.jpg) | ![The girl with ram horns as a grey 3D shape](docs/ram-shape.jpg) | ![The bones inside the girl with ram horns](docs/ram-skeleton.jpg) | ![The girl with ram horns looks around, blinks and smiles](docs/ram-avatar.webp) |
+| ![Drawing of the girl with rabbit ears](docs/rabbit-drawing.jpg) | ![T-pose figurine of the girl with rabbit ears](docs/rabbit-figurine.jpg) | ![The girl with rabbit ears as a grey 3D shape](docs/rabbit-shape.jpg) | ![The bones inside the girl with rabbit ears](docs/rabbit-skeleton.jpg) | ![The girl with rabbit ears looks around, blinks and smiles](docs/rabbit-avatar.webp) |
 
 ## Requirements
 
@@ -85,15 +86,42 @@ Open the `.html` in Chrome, click **Start camera**, look straight ahead and pres
 
 `unflat-3d COMMAND --help` lists the options.
 
-## Use it from Python
+## Use it in a Jupyter notebook
+
+Open [examples/quickstart.ipynb](examples/quickstart.ipynb), or put these cells in your own notebook.
+
+Install, only once:
 
 ```python
-from unflat3d import pipeline
+%pip install git+https://github.com/nandapermana/unflat-3d
 
-# The picture is a path inside ComfyUI/input
-figurines, missing, upper_body_only = pipeline.figurines("mychar.png", "mychar")
-page = pipeline.character("mychar.png", figurines[0], "mychar", tell=print)
+import sys
+!{sys.executable} -m unflat3d setup
 ```
+
+Draw the figurines and look at them:
+
+```python
+from IPython.display import Image, display
+from unflat3d import pipeline
+from unflat3d.cli import bring_in
+
+image = bring_in("drawing.png", "mychar")
+figurines, missing, upper_body_only = pipeline.figurines(image, "mychar")
+for file in figurines:
+    display(Image(str(file), width=320))
+```
+
+Build the avatar from the one you like, here the first:
+
+```python
+page = pipeline.character(image, figurines[0], "mychar", tell=print)
+print(page)
+```
+
+Open the resulting `.html` in Chrome, not inside the notebook, so that it can use the webcam. To use a ComfyUI you already have, set `os.environ["COMFYUI_DIR"]` before the first `import unflat3d`; see [Settings](#settings).
+
+The same calls work in a plain Python script, without the `display` lines.
 
 ## How it works
 
