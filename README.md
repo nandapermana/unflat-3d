@@ -42,7 +42,7 @@ unflat-3d doctor            # check the result
 unflat-3d create drawing.png
 ```
 
-This draws three figurines (about 3 minutes), asks which one you like, and builds the avatar (about 15-17 minutes). Use a picture of one character, seen from the front, on a plain background.
+This draws three figurines (about 3 minutes), asks which one you like, and builds the avatar (about 15 minutes). Use a picture of one character, seen from the front, on a plain background.
 
 The avatar keeps the proportions of the picture. For a big head and a short body, add `--style chibi`.
 
@@ -114,6 +114,8 @@ Set `COMFYUI_DIR` to use a ComfyUI you already have. `setup` leaves it at its ow
 
 ## Known limits
 
+- The back is guessed, because the picture only shows the front. Hair and skirts can have patches of the wrong colour there.
+- On characters with normal proportions the face is a little blurry up close, because a smaller head gets fewer pixels.
 - Clothes that look like hair, for example dark fur, can keep the arms from coming all the way down.
 - Front hair can cover the face, or pass through the clothes on fast turns.
 - A mouth partly behind hair can show a small mark when smiling.
