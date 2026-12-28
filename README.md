@@ -6,11 +6,9 @@ Everything runs on your own computer. No paid AI service is used.
 
 ## Examples
 
-| Your drawing | Figurine drawn by the tool |
-|---|---|
-| ![Drawing of the girl with ram horns](docs/ram-drawing.jpg) | ![T-pose figurine of the girl with ram horns](docs/ram-figurine.jpg) |
-| ![Drawing of the girl with rabbit ears](docs/rabbit-drawing.jpg) | ![T-pose figurine of the girl with rabbit ears](docs/rabbit-figurine.jpg) |
-| ![Drawing of the girl with pink twin tails](docs/pink-drawing.jpg) | ![T-pose figurine of the girl with pink twin tails](docs/pink-figurine.jpg) |
+![Six figurines made by the tool: three versions of a girl with rabbit ears, and three versions of a girl with pink twin tails](docs/examples.jpg)
+
+Two drawings, three figurines each. You choose one, and it becomes the 3D avatar.
 
 ## Requirements
 
