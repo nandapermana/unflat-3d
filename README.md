@@ -4,6 +4,14 @@ A command-line tool that turns one 2D anime picture into a rigged 3D avatar. The
 
 Everything runs on your own computer. No paid AI service is used.
 
+## Examples
+
+| Your drawing | Figurine drawn by the tool |
+|---|---|
+| ![Drawing of the girl with ram horns](docs/ram-drawing.jpg) | ![T-pose figurine of the girl with ram horns](docs/ram-figurine.jpg) |
+| ![Drawing of the girl with rabbit ears](docs/rabbit-drawing.jpg) | ![T-pose figurine of the girl with rabbit ears](docs/rabbit-figurine.jpg) |
+| ![Drawing of the girl with pink twin tails](docs/pink-drawing.jpg) | ![T-pose figurine of the girl with pink twin tails](docs/pink-figurine.jpg) |
+
 ## Requirements
 
 - Linux, or Windows with WSL2
