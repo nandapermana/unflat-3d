@@ -1,0 +1,16 @@
+__pycache__/
+*.egg-info/
+.venv/
+build/
+dist/
+# generated or downloaded, never part of the source
+*.glb
+*.safetensors
+*.gguf
+*.part
+/*.html
+
+# the webcam page needs these, also when a global gitignore hides lib/ folders
+!/src/unflat3d/viewer/lib/
+!/src/unflat3d/viewer/lib/**
+!/src/unflat3d/patches/*.patch

@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- nothing may leave this computer: this also stops the usage statistics the tracker library tries to send to Google -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data:">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Face control</title>
+<style>
+  body { margin: 0; background: #eceef2; font: 14px/1.4 system-ui, sans-serif; color: #23262d; overflow: hidden; }
+  body.green { background: var(--key, #00ff00); }
+  #view { position: fixed; inset: 0; }
+  #panel { position: fixed; left: 14px; top: 14px; width: 220px; max-height: calc(100vh - 52px); overflow-y: auto; background: #fff; border-radius: 10px; padding: 12px; box-shadow: 0 2px 10px #0002; }
+  #panel.hidden { display: none; }
+  video { width: 100%; border-radius: 6px; background: #d5d8df; aspect-ratio: 4/3; object-fit: cover; display: block; }
+  body.mirror video { transform: scaleX(-1); }
+  button { font: inherit; width: 100%; padding: 8px; margin-top: 8px; border: 0; border-radius: 6px; background: #3b4252; color: #fff; cursor: pointer; }
+  button.light { background: #e3e6ec; color: #23262d; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #6b9bff; }
+  label { display: block; margin-top: 8px; }
+  input[type=range] { width: 100%; }
+  #status { margin-top: 8px; min-height: 1.4em; }
+  #big { position: fixed; left: 50%; top: 8%; transform: translateX(-50%); background: #23262d; color: #fff; font-size: 30px; padding: 14px 26px; border-radius: 12px; text-align: center; }
+  progress { width: 100%; height: 8px; margin-top: 8px; }
+</style>
+<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js", "three/addons/": "./lib/addons/", "vision": "./lib/vision_bundle.mjs" } }</script>
+</head>
+<body class="mirror">
+<div id="view"></div>
+<div id="panel">
+  <video id="cam" autoplay playsinline muted></video>
+  <button id="start" disabled>Start camera</button>
+  <button id="obs" class="light">OBS mode (O)</button>
+  <button id="neutral" class="light">Set my neutral face (N)</button>
+  <label>Blink sensitivity <input id="blinkS" type="range" min="0.2" max="0.8" step="0.05" value="0.5"></label>
+  <label>Mouth sensitivity <input id="mouthS" type="range" min="0.5" max="2" step="0.1" value="1"></label>
+  <label>Head movement <input id="headS" type="range" min="0.3" max="1.5" step="0.1" value="1"></label>
+  <label>Body movement <input id="bodyS" type="range" min="0" max="2" step="0.1" value="1"></label>
+  <label>Breathing <input id="breathS" type="range" min="0" max="2" step="0.1" value="1"></label>
+  <label>Hair movement <input id="hairS" type="range" min="0" max="2" step="0.1" value="1"></label>
+  <label><input id="anime" type="checkbox" checked> Anime style</label>
+  <label>Line thickness <input id="lineS" type="range" min="0" max="2.5" step="0.1" value="1"></label>
+  <label><input id="mirror" type="checkbox" checked> Mirror me</label>
+  <label><input id="green" type="checkbox"> Green screen</label>
+  <progress id="bar" max="1" value="0"></progress>
+  <div id="status" role="status">Loading…</div>
+  <div id="big" role="status" hidden></div>
+  <small>Hold 1 = smile, 2 = pout. H hides this panel. O = OBS mode.</small>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+const $ = id => document.getElementById(id);
+let loading = "", message = "";                              // download progress and camera messages share one place
+const show = () => $("status").textContent = [message, loading].filter(Boolean).join(" ");
+const say = t => { loading = t; show(); }, note = t => { message = t; show(); };
+const clamp = THREE.MathUtils.clamp;
+
+// ---------- downloads, all at once with one progress bar ----------
+const parts = { character: { url: "character.glb", full: 9.5e6, got: 0 }, tracker: { url: "lib/wasm/vision_wasm_internal.wasm", full: 13793926, got: 0, weight: 0.3 }, model: { url: "lib/face_landmarker.task", full: 3758596, got: 0 } };
+async function download(p) {
+  for (let attempt = 1; ; attempt++) try {
+    const stop = new AbortController(); let timer; const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 20000); }; alive();     // 20 s of silence = connection lost
+    const r = await fetch(p.url, { signal: stop.signal }); if (!r.ok) throw new Error("HTTP " + r.status);
+    const reader = r.body.getReader(), chunks = []; p.got = 0;
+    for (let x; !(x = await reader.read()).done;) { alive(); chunks.push(x.value); p.got += x.value.length; progress(); }
+    clearTimeout(timer);
+    p.full = p.got; progress(); return new Blob(chunks).arrayBuffer();
+  } catch (e) { if (attempt === 3) throw e; }
+}
+function progress() {                                        // the tracker shrinks a lot on the way, so it counts for less
+  let got = 0, all = 0; for (const p of Object.values(parts)) { const w = p.weight || 1; got += Math.min(p.got, p.full) * w; all += p.full * w; }
+  $("bar").value = got / all; if (!done) say(`Downloading… ${Math.floor(got / all * 100)}%`);
+}
+let done = false, wanted = false;
+const files = Object.fromEntries(Object.entries(parts).map(([k, p]) => [k, window.OFFLINE ? Promise.resolve(OFFLINE[k]) : download(p)]));
+for (const f of Object.values(files)) f.catch(() => say("The connection to your PC was lost, so the character did not arrive. Reconnect and refresh this page, or use the single file from step 14 of the notebook."));
+$("start").onclick = () => { wanted = true; startCamera(); }; $("start").disabled = false;
+$("neutral").onclick = () => setNeutral();
+
+// ---------- camera and tracker (can start before the character has arrived) ----------
+let tracker = null, last = null, obs = false;
+async function startCamera() {
+  $("start").disabled = true; $("start").textContent = "Starting…";
+  let step = "camera";
+  const slow = setTimeout(() => { if (step === "camera") note("Still waiting for the camera. Look for a permission question near the address bar. On a Mac also check System Settings → Privacy & Security → Camera → Chrome."); }, 6000);
+  try {
+    if (!navigator.mediaDevices) throw new Error("The browser blocks the camera on this address. Open the page through localhost.");
+    note("Asking for the camera…");
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: "user" }, audio: false });
+    $("cam").srcObject = stream; await $("cam").play(); step = "tracker"; $("start").textContent = "Camera is on"; note("Camera works. Waiting for the face tracker…");
+    const [{ FaceLandmarker }, wasm, model] = await Promise.all([import("vision"), files.tracker, files.model]);
+    note("Starting the face tracker…");
+    const set = { wasmLoaderPath: window.OFFLINE?.loader || new URL("./lib/wasm/vision_wasm_internal.js", location.href).href, wasmBinaryPath: URL.createObjectURL(new Blob([wasm], { type: "application/wasm" })) };
+    const make = delegate => FaceLandmarker.createFromOptions(set, { baseOptions: { modelAssetBuffer: new Uint8Array(model.slice(0)), delegate }, runningMode: "VIDEO", numFaces: 1, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true });
+    tracker = await make("GPU").catch(() => make("CPU")); note("Look straight ahead, then press N.");
+  } catch (e) {
+    if (step === "camera") { $("start").disabled = false; $("start").textContent = "Start camera"; }
+    note({ NotAllowedError: "Camera permission was refused. Allow it in the address bar. On a Mac also check System Settings → Privacy & Security → Camera → Chrome.", NotFoundError: "No camera found.",
+           NotReadableError: "Another app is using the camera. Close it (Zoom, Meet, FaceTime…) and try again." }[e.name] || "Problem: " + e.message);
+    if (obs) obsMode();                                      // show the panel again, the reason is written there
+  } finally { clearTimeout(slow); }
+}
+
+// ---------- 3D scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.NeutralToneMapping;
+$("view").append(renderer.domElement);
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(0.5, 1, 1.5); scene.add(sun);
+const camera = new THREE.PerspectiveCamera(25, 1, 0.1, 20); camera.position.set(0, 0.1, 2.1);
+const orbit = new OrbitControls(camera, renderer.domElement); orbit.target.set(0, 0.04, 0); orbit.update();
+let stand = () => {};                                        // half body: puts the cut on the lower edge of the screen
+function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); stand(); }
+addEventListener("resize", resize); resize();
+
+// ---------- anime style: flat two-tone colours and ink lines ----------
+// The character is drawn twice: once in flat colours, once as "which way does the surface face + how far away". Lines go where the second picture jumps.
+const SHADE = new THREE.Color().setRGB(0.80, 0.72, 0.78, THREE.SRGBColorSpace);                       // colour of the shadow side
+const flatLight = new THREE.AmbientLight(SHADE, Math.PI), keyLight = new THREE.DirectionalLight(new THREE.Color(1 - SHADE.r, 1 - SHADE.g, 1 - SHADE.b), Math.PI);
+keyLight.position.set(0.35, 0.75, 1.1); scene.add(flatLight, keyLight);
+const steps = new THREE.DataTexture(new Uint8Array(Array.from({ length: 64 }, (_, i) => 255 * THREE.MathUtils.smoothstep(i, 33, 36))), 64, 1, THREE.RedFormat);      // light or shadow, almost nothing in between
+steps.minFilter = steps.magFilter = THREE.LinearFilter; steps.needsUpdate = true;
+const colourPic = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+const shapePic = new THREE.WebGLRenderTarget(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: new THREE.DepthTexture(1, 1, THREE.FloatType) });
+const shapeBody = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide }), shapeFace = new THREE.MeshNormalMaterial({ transparent: true, opacity: 0.5, blending: THREE.NoBlending });      // eyes and mouth are marked, they already have painted lines
+const ink = new THREE.ShaderMaterial({
+  uniforms: { colour: { value: colourPic.texture }, shape: { value: shapePic.texture }, depth: { value: shapePic.depthTexture }, px: { value: new THREE.Vector2() }, w: { value: 1 }, near: { value: camera.near }, far: { value: camera.far } },
+  vertexShader: "varying vec2 v; void main() { v = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+  fragmentShader: `
+    varying vec2 v; uniform sampler2D colour, shape, depth; uniform vec2 px; uniform float w, near, far;
+    float D(vec2 p) { return texture2D(depth, p).r; }
+    vec2 lines(vec2 p, bool skin, float pale) {                                   // x = outline, y = line inside the body
+      vec2 o = px * w * 1.15, q = vec2(o.x, -o.y);                   // the outline is thicker than the lines inside
+      float o1 = texture2D(shape, p + o).a, o2 = texture2D(shape, p - o).a, o3 = texture2D(shape, p + q).a, o4 = texture2D(shape, p - q).a;
+      vec2 a = px * w * 0.7, b = vec2(a.x, -a.y);
+      vec4 n0 = texture2D(shape, p), n1 = texture2D(shape, p + a), n2 = texture2D(shape, p - a), n3 = texture2D(shape, p + b), n4 = texture2D(shape, p - b);
+      float lo = min(min(min(n1.a, n2.a), min(n3.a, n4.a)), n0.a), hi = max(max(max(n1.a, n2.a), max(n3.a, n4.a)), n0.a);
+      float outMin = min(lo, min(min(o1, o2), min(o3, o4))), outMax = max(hi, max(max(o1, o2), max(o3, o4)));
+      if (outMax < 0.1) return vec2(0.0);
+      if (outMin < 0.1) return vec2(1.0, 0.0);
+      float d = D(p), z = near * far / (far - d * (far - near)), toMetres = z * z * (far - near) / (near * far);
+      float bend = max(abs(D(p + a) + D(p - a) - 2.0 * d), abs(D(p + b) + D(p - b) - 2.0 * d)) * toMetres;            // 0 on any flat surface, large at a step
+      float turn = max(1.0 - dot(n1.xyz * 2.0 - 1.0, n2.xyz * 2.0 - 1.0), 1.0 - dot(n3.xyz * 2.0 - 1.0, n4.xyz * 2.0 - 1.0));
+      bool painted = lo < 0.75 || skin;                               // no wrinkles on skin, only real edges such as the chin
+      return vec2(0.0, max(smoothstep(painted ? 0.02 : mix(0.007, 0.003, pale), painted ? 0.03 : mix(0.013, 0.006, pale), bend), painted ? 0.0 : smoothstep(mix(0.35, 0.10, pale), mix(0.75, 0.30, pale), turn)));
+    }
+    void main() {
+      vec4 c = texture2D(colour, v); vec3 base = c.a > 0.0 ? c.rgb / c.a : vec3(0.0);
+      bool skin = base.r > 0.45 && base.r - base.b > 0.12 && base.g > 0.28 && base.g > base.b * 0.9;
+      float top = max(max(base.r, base.g), base.b), low = min(min(base.r, base.g), base.b), pale = smoothstep(0.35, 0.55, low) * (1.0 - smoothstep(0.10, 0.20, top - low));      // white cloth: folds and seams hardly show there, so finer lines, in grey
+      vec2 e = (lines(v + px * vec2(0.25, 0.25), skin, pale) + lines(v + px * vec2(-0.25, 0.25), skin, pale) + lines(v + px * vec2(0.25, -0.25), skin, pale) + lines(v - px * 0.25, skin, pale)) * 0.25;
+      base = min(pow(base, vec3(0.78)) * vec3(1.0, 1.02, 1.08), 1.0);                          // brighter and a little cooler, measured against the drawing
+      vec3 inner = base * base * vec3(0.34, 0.16, 0.18) + vec3(0.012, 0.006, 0.008);        // darker version of the colour itself: reddish on skin, dark grey on hair
+      inner = mix(inner, vec3(0.27, 0.27, 0.33), pale);
+      vec3 rgb = mix(base, inner, e.y * 0.9); rgb = mix(rgb, vec3(0.008, 0.005, 0.007), e.x); float alpha = max(c.a, e.x);
+      gl_FragColor = vec4(rgb, alpha);
+      #include <colorspace_fragment>
+      gl_FragColor.rgb *= alpha;
+    }`, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
+const inkScene = new THREE.Scene(), inkCam = new THREE.Camera(); { const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), ink); q.frustumCulled = false; inkScene.add(q); }
+const looks = [];                                                     // every mesh with its two finishes
+function draw() {
+  const on = $("anime").checked; flatLight.visible = keyLight.visible = on; sun.visible = !on;
+  for (const x of looks) x.mesh.material = on ? x.anime : x.real;
+  if (!on) return renderer.render(scene, camera);
+  const s = renderer.getDrawingBufferSize(new THREE.Vector2()), up = renderer.getPixelRatio() < 1.5 ? 2 : 1, W = s.x * up, H = s.y * up;       // sharper on ordinary screens
+  if (colourPic.width !== W || colourPic.height !== H) { colourPic.setSize(W, H); shapePic.setSize(W, H); }
+  ink.uniforms.px.value.set(1 / W, 1 / H); ink.uniforms.w.value = $("lineS").value * clamp(H / 900 * 2.1 / camera.position.distanceTo(orbit.target), 0.6, 5) * 1.2;
+  const env = scene.environment; scene.environment = null;
+  renderer.setRenderTarget(colourPic); renderer.clear(); renderer.render(scene, camera);
+  const was = looks.map(x => x.mesh.visible); for (const x of looks) { x.mesh.material = x.face ? shapeFace : x.shape; x.mesh.visible = true; }
+  renderer.setRenderTarget(shapePic); renderer.clear(); renderer.render(scene, camera);
+  looks.forEach((x, i) => x.mesh.visible = was[i]); renderer.setRenderTarget(null); scene.environment = env;
+  renderer.render(inkScene, inkCam);
+}
+
+// ---------- character ----------
+const bones = {}, rest = {}, face = {};
+const gltf = await new GLTFLoader().parseAsync(await files.character, "");
+const body = gltf.scene; scene.add(body);
+if (gltf.animations[0]) {                       // first frame of the clip = relaxed pose with the arms down
+  const mixer = new THREE.AnimationMixer(body); mixer.clipAction(gltf.animations[0]).play(); mixer.setTime(0);
+}
+body.traverse(o => { o.frustumCulled = false; const n = o.name.replace(/[._]/g, ""); if (o.isBone) bones[n] = o; if (o.name.startsWith("face_")) face[o.name.slice(5)] = o; });
+body.updateMatrixWorld(true);
+for (const n in bones) rest[n] = { q: bones[n].getWorldQuaternion(new THREE.Quaternion()), parent: bones[n].parent.getWorldQuaternion(new THREE.Quaternion()), at: bones[n].getWorldPosition(new THREE.Vector3()) };
+for (const [n, o] of Object.entries(face)) { o.visible = false; o.scale.setScalar(1); }
+
+// split the painted closed eyes into two halves, so each eye can close by itself (x > 0 is the character's own left)
+if (face.blink) {
+  const src = face.blink, p = src.geometry.attributes.position, ix = src.geometry.index.array, half = { L: [], R: [] };
+  for (let i = 0; i < ix.length; i += 3) { const x = p.getX(ix[i]) + p.getX(ix[i + 1]) + p.getX(ix[i + 2]); half[x > 0 ? "L" : "R"].push(ix[i], ix[i + 1], ix[i + 2]); }
+  for (const s of "LR") {
+    const g = src.geometry.clone(); g.setIndex(half[s]);
+    const m = new THREE.Mesh(g, src.material); m.frustumCulled = false; m.visible = false; src.parent.add(m); face["blink" + s] = m;
+  }
+}
+
+body.traverse(o => { if (!o.isMesh) return; const m = o.material, isFace = Object.values(face).includes(o);
+  const shape = shapeBody.clone(); shape.normalMap = isFace ? null : m.normalMap; if (m.normalScale) shape.normalScale.copy(m.normalScale);
+  looks.push({ mesh: o, face: isFace, real: m, shape, anime: new THREE.MeshToonMaterial({ map: m.map, gradientMap: steps, transparent: m.transparent, depthWrite: m.depthWrite, side: isFace ? m.side : THREE.DoubleSide }) }); });
+
+// Skin on the face is lit as if the head were a smooth ball, as anime games do. Otherwise nose, cheeks and chin throw ragged shadows when the head turns.
+function roundFace() {
+  const mesh = looks.find(x => !x.face && x.mesh.isSkinnedMesh)?.mesh, pic = mesh?.material.map?.image; if (!pic || !bones.head) return;
+  const { position: P, normal: N, uv: U, skinIndex: J, skinWeight: W } = mesh.geometry.attributes, head = mesh.skeleton.bones.indexOf(bones.head), size = 1024;
+  const cv = new OffscreenCanvas(size, size), cx = cv.getContext("2d", { willReadFrequently: true }); cx.drawImage(pic, 0, 0, size, size); const px = cx.getImageData(0, 0, size, size).data;
+  const own = i => { let t = 0; for (let k = 0; k < 4; k++) if (J.getComponent(i, k) === head) t += W.getComponent(i, k); return t; }, list = [], centre = V(), d0 = V(), area = new THREE.Box3(); let n = 0;
+  const toHead = mesh.skeleton.boneInverses[head], toMesh = toHead.clone().invert(), turn = Q(); toHead.decompose(V(), turn, V());      // the painted eyes and mouths are stored in the head bone's own directions
+  for (const x of looks) if (x.face) { const p = x.mesh.geometry.attributes.position, v = V(); for (let i = 0; i < p.count; i++) area.expandByPoint(v.fromBufferAttribute(p, i).applyMatrix4(toMesh)); }
+  const room = area.getSize(V()); area.expandByVector(V(room.x * 0.12, room.y * 0.35, room.z));      // around the eyes and the mouth
+  for (let i = 0; i < P.count; i++) if (own(i) > 0.4) {
+    centre.x += P.getX(i); centre.y += P.getY(i); centre.z += P.getZ(i); n++;
+    const o = 4 * (Math.min(size - 1, Math.floor(U.getY(i) * size)) * size + Math.min(size - 1, Math.floor(U.getX(i) * size))), r = px[o], g = px[o + 1], b = px[o + 2];
+    if (N.getZ(i) > -0.2 && r > 205 && g > 140 && r - b > 28 && g > b * 0.97 && r > g && area.containsPoint(d0.set(P.getX(i), P.getY(i), P.getZ(i)))) list.push(i);      // skin colours
+  }
+  if (!n || list.length < 200) return; centre.divideScalar(n);
+  const d = V(), round = (A, i, x, y, z) => { d.set(x - centre.x, (y - centre.y) * 0.45, z - centre.z).normalize(); A.setXYZ(i, d.x, d.y, d.z); };
+  for (const i of list) round(N, i, P.getX(i), P.getY(i), P.getZ(i)); N.needsUpdate = true;
+  for (const x of looks) if (x.face) {
+    const { position: p, normal: A } = x.mesh.geometry.attributes, v = V();
+    for (let i = 0; i < A.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(toMesh); d.set(v.x - centre.x, (v.y - centre.y) * 0.45, v.z - centre.z).normalize().applyQuaternion(turn); A.setXYZ(i, d.x, d.y, d.z); }
+    A.needsUpdate = true;
+  }
+}
+
+// ---------- moving the skeleton ----------
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), turnBy = (pitch, yaw, roll) => Q().setFromEuler(new THREE.Euler(pitch, yaw, roll, "YXZ")), still = Q();
+let moved = {};                                              // how far each bone is turned from its resting pose, around the world's axes
+function pose(n, q) {
+  if (!bones[n]) return; let p = bones[n].parent; while (p && !(p.isBone && moved[p.name.replace(/[._]/g, "")])) p = p.parent;
+  const before = p ? moved[p.name.replace(/[._]/g, "")] : still; moved[n] = q;
+  bones[n].quaternion.copy(before.clone().multiply(rest[n].parent).invert().multiply(q).multiply(rest[n].q));
+}
+const half = body.userData.half;                             // height of the cut when the character has only an upper body
+const legs = half !== undefined ? [] : ["L", "R"].filter(s => bones["upperleg" + s] && bones["lowerleg" + s] && bones["foot" + s]).map(s => {
+  const hip = rest["upperleg" + s].at, knee = rest["lowerleg" + s].at, foot = rest["foot" + s].at; return { s, hip, knee, foot, a: hip.distanceTo(knee), b: knee.distanceTo(foot) }; });
+const spine = Object.keys(bones).filter(n => /^spine\d*$/.test(n)).sort((x, y) => rest[x].at.y - rest[y].at.y);
+
+// a value that follows its goal like a weight on a spring: a little late, with a small overshoot
+class Spring {
+  constructor(speed, damping) { this.x = 0; this.v = 0; this.w = speed * 2 * Math.PI; this.d = damping; }
+  go(goal, dt) { for (let n = Math.ceil(dt * 120), h = dt / n; n > 0; n--) { this.v += ((goal - this.x) * this.w * this.w - 2 * this.d * this.w * this.v) * h; this.x += this.v * h; } return this.x; }
+}
+const sway = Object.fromEntries(["yaw", "pitch", "roll", "x", "y", "z"].map(k => [k, new Spring(1.3, 0.5)])), arms = { roll: new Spring(1.0, 0.25), pitch: new Spring(1.0, 0.25), low: new Spring(1.5, 0.22), swing: new Spring(1.5, 0.22) };
+
+// hips move, both feet stay exactly where they are: the knees make up the difference
+function plantFeet(offset, turn) {
+  const pivot = rest.hips.at, hips = legs.map(l => l.hip.clone().sub(pivot).applyQuaternion(turn).add(pivot).add(offset));
+  let drop = 0;                                              // a leg cannot get longer, so lean = sink a little
+  legs.forEach((l, i) => { const reach = (l.a + l.b) * 0.9995, flat = Math.hypot(hips[i].x - l.foot.x, hips[i].z - l.foot.z); drop = Math.max(drop, hips[i].y - l.foot.y - Math.sqrt(Math.max(reach * reach - flat * flat, 0))); });
+  offset.y -= drop; bones.hips.position.copy(bones.hips.parent.worldToLocal(pivot.clone().add(offset)));
+  legs.forEach((l, i) => {
+    const h = hips[i]; h.y -= drop; const line = l.foot.clone().sub(h), d = line.length(); line.normalize();
+    const along = (l.a * l.a - l.b * l.b + d * d) / (2 * d), out = Math.sqrt(Math.max(l.a * l.a - along * along, 0)), front = V(0, 0, 1).addScaledVector(line, -line.z).normalize(), knee = h.clone().addScaledVector(line, along).addScaledVector(front, out);
+    const from = (a, b) => b.clone().sub(a).normalize();
+    pose("upperleg" + l.s, Q().setFromUnitVectors(from(l.hip, l.knee), from(h, knee))); pose("lowerleg" + l.s, Q().setFromUnitVectors(from(l.knee, l.foot), from(knee, l.foot))); pose("foot" + l.s, still.clone());
+  });
+}
+
+// ---------- hair, skirts, ears, bags ----------
+// Every loose piece is a chain of small bones. Each point is pulled back to its resting place like a spring, so it comes late, swings past and settles.
+const strands = {};
+body.traverse(o => { const m = /^hair_(.+)_(\d+)$/.exec(o.name); if (m) (strands[m[1]] ||= [])[+m[2]] = o; });
+for (const [name, list] of Object.entries(strands)) {
+  const at = list.map(o => o.getWorldPosition(V()));
+  strands[name] = { top: /^(top|up)/.test(name), firm: /^up/.test(name), head: list[0].parent, still: list[0].parent.getWorldQuaternion(Q()).invert(), heavy: /^soft/.test(name), most: Math.min(0.55, (/^up/.test(name) ? 0.42 : 0.95) / (list.length - 1)), first: list[0], links: list.slice(0, -1).map((bone, i) => ({ bone, local: bone.quaternion.clone(), dir: list[i + 1].position.clone().normalize(), hang: at[i + 1].clone().sub(at[i]).normalize(),
+    len: at[i + 1].distanceTo(at[i]), p: at[i + 1].clone(), v: V(), keep: Math.hypot(at[i + 1].x - rest.chest.at.x, at[i + 1].z - rest.chest.at.z) * 0.85 })) };
+}
+function swing(dt) {
+  const amount = +$("hairS").value, n = Math.max(1, Math.ceil(dt * 120)), h = dt / n; if (!dt) return;
+  for (const s of Object.values(strands)) {
+    const start = s.first.getWorldPosition(V()), headTurn = s.head.getWorldQuaternion(Q()), facing = new THREE.Euler().setFromQuaternion(headTurn.clone().multiply(s.still), "YXZ").y, yaw = turnBy(0, facing, 0);
+    for (let step = 0; step < n; step++) {
+      const from = (s.from ||= start.clone()).clone().lerp(start, (step + 1) / n); let base = from, parent = headTurn;
+      s.links.forEach((l, i) => {
+        const q = parent.clone().multiply(l.local), goalDir = l.dir.clone().applyQuaternion(q), straight = goalDir.clone();
+        if (!s.top) goalDir.lerp(l.hang.clone().applyQuaternion(yaw), 0.6).normalize();                       // keeps hanging down when the head or body tilts
+        const goal = base.clone().addScaledVector(goalDir, l.len);
+        if (amount < 0.05) { l.p.copy(goal); l.v.set(0, 0, 0); }
+        else {
+          const w = (s.firm ? 24 - 2 * i : s.top ? 19 - 2 * i : (s.heavy ? 14 : 12.5) - 1 * i) / Math.sqrt(amount), old = l.p.clone();
+          l.v.addScaledVector(goal.sub(l.p), w * w * h).multiplyScalar(Math.exp(-2 * (s.top ? 0.2 : 0.36) * w * h)); l.p.addScaledVector(l.v, h);
+          const dx = l.p.x - rest.chest.at.x, dz = l.p.z - rest.chest.at.z, d = Math.hypot(dx, dz);                 // never through the body
+          if (!s.top && d < l.keep) { l.p.x += dx / d * (l.keep - d); l.p.z += dz / d * (l.keep - d); }
+          const dir = l.p.clone().sub(base).normalize(), angle = dir.angleTo(goalDir); if (angle > s.most) dir.lerp(goalDir, 1 - s.most / angle).normalize();
+          l.p.copy(base).addScaledVector(dir, l.len); l.v.copy(l.p).sub(old).divideScalar(h);
+        }
+        const now = Q().setFromUnitVectors(straight, l.p.clone().sub(base).normalize()).multiply(q);
+        l.bone.quaternion.copy(parent.clone().invert().multiply(now)); parent = now; base = l.p;
+      });
+    }
+    s.from.copy(start);
+  }
+}
+
+roundFace();
+
+// ---------- from face numbers to the character ----------
+// Numbers from the tracker that describe the mouth and eyebrows (left and right averaged)
+const FEATURES = { jaw: ["jawOpen"], pucker: ["mouthPucker"], funnel: ["mouthFunnel"], smile: ["mouthSmileLeft", "mouthSmileRight"], frown: ["mouthFrownLeft", "mouthFrownRight"], stretch: ["mouthStretchLeft", "mouthStretchRight"],
+  shrug: ["mouthShrugLower"], press: ["mouthPressLeft", "mouthPressRight"], brow: ["browDownLeft", "browDownRight"], upper: ["mouthUpperUpLeft", "mouthUpperUpRight"], lower: ["mouthLowerDownLeft", "mouthLowerDownRight"], roll: ["mouthRollLower"] };
+const NAMES = Object.keys(FEATURES), SHAPES = { a: "A", i: "I", u: "U", e: "E", o: "O", smile: "smile", frown: "pout" };
+const read = b => NAMES.map(n => FEATURES[n].reduce((t, k) => t + (b[k] || 0), 0) / FEATURES[n].length);
+const vec = o => NAMES.map(n => o[n] || 0);
+// typical faces (one or more per shape), as the change from a relaxed face
+const TYPICAL = {
+  a: [{ jaw: 0.7, smile: 0.2, shrug: -0.18, press: -0.2, upper: 0.17, lower: 0.5 }, { jaw: 0.65, press: -0.1, lower: 0.35 }],
+  i: [{ jaw: 0.43, smile: 0.8, shrug: -0.17, press: -0.19, upper: 0.33, lower: 0.16 }, { jaw: 0.2, smile: 0.4, stretch: 0.3, upper: 0.3, lower: 0.4 }],
+  u: [{ pucker: 0.8 }, { jaw: 0.15, pucker: 0.6, funnel: 0.2 }],
+  e: [{ jaw: 0.43, shrug: -0.18, press: -0.09, lower: 0.05 }, { jaw: 0.35, smile: 0.15, upper: 0.15, lower: 0.3 }],
+  o: [{ jaw: 0.77, shrug: -0.18, press: -0.2, lower: 0.2 }, { jaw: 0.4, pucker: 0.35, funnel: 0.4 }],
+  smile: [{ smile: 0.8 }, { jaw: 0.1, smile: 0.95, upper: 0.7, lower: 0.15 }],
+  frown: [{ shrug: 0.33, press: -0.15, brow: 0.32 }, { shrug: 0.3, frown: 0.4, brow: 0.3 }] };
+const examples = k => (TYPICAL[k] || []).map(vec);
+
+const zero = { yaw: 0, pitch: 0, roll: 0, eyeL: 0, eyeR: 0, face: NAMES.map(() => 0) };
+let neutral = { ...zero }, now = { ...zero }, smooth = null;
+const shown = { yaw: 0, pitch: 0, roll: 0, x: 0, y: 0, z: 0 }, closed = { L: false, R: false }, held = {}; let mouth = null, mouthSince = 0;
+
+// which example looks most like the face right now; null = relaxed
+function closest(v) {
+  const far = p => Math.sqrt(v.reduce((t, x, i) => t + (x - p[i]) ** 2, 0)), d = { none: far(zero.face) };
+  for (const k in SHAPES) if (face[k]) d[k] = Math.min(...examples(k).map(far));                // no example: Infinity
+  const best = Object.keys(d).reduce((x, y) => d[y] < d[x] ? y : x), old = mouth || "none";
+  return d[best] < d[old] - 0.05 ? (best === "none" ? null : best) : mouth;             // a clear win is needed, so it does not flicker
+}
+
+// k = { yaw, pitch, roll in radians, eyeL, eyeR from 0 to 1, face = the FEATURES }, all from the person's own left and right
+function apply(k) {
+  now = k;
+  const flip = $("mirror").checked;
+  const eye = { L: flip ? k.eyeR - neutral.eyeR : k.eyeL - neutral.eyeL, R: flip ? k.eyeL - neutral.eyeL : k.eyeR - neutral.eyeR };
+  const on = 0.75 - $("blinkS").value * 0.6;                                      // more sensitive = closes earlier
+  for (const s of "LR") closed[s] = eye[s] > (closed[s] ? on - 0.1 : on);         // two limits, so it does not flicker
+  const v = k.face.map((x, i) => (x - neutral.face[i]) * $("mouthS").value), t = performance.now();
+  smooth = smooth ? smooth.map((x, i) => x + (v[i] - x) * 0.55) : v;
+  const want = held.smile ? "smile" : held.frown ? "frown" : closest(smooth);
+  if (want !== mouth && t - mouthSince > 60) { mouth = want; mouthSince = t; }
+}
+function update(dt, t) {
+  const flip = $("mirror").checked ? -1 : 1, a = 1 - Math.exp(-dt * 14), h = +$("headS").value;
+  shown.yaw += (clamp((now.yaw - neutral.yaw) * flip * h, -0.7, 0.7) - shown.yaw) * a;
+  shown.pitch += (clamp((now.pitch - neutral.pitch) * h, -0.4, 0.4) - shown.pitch) * a;
+  shown.roll += (clamp((now.roll - neutral.roll) * flip * h, -0.45, 0.45) - shown.roll) * a;
+  for (const n of "xyz") {                                   // where your head is in the picture, in cm; slowly gets used to a new seat
+    const d = (now[n] ?? 0) - (neutral[n] ?? 0); if (neutral[n] !== undefined && now[n] !== undefined) neutral[n] += d * dt / 40;
+    shown[n] += (clamp(d * (n === "x" ? flip : 1), -12, 12) - shown[n]) * a;
+  }
+  const B = +$("bodyS").value, live = (a, b, c) => Math.sin(t * a) * 0.6 + Math.sin(t * b + 1.7) * 0.3 + Math.sin(t * c + 4) * 0.1;      // nobody stands perfectly still: a slow, never repeating shift of weight
+  const idle = { yaw: 0.05 * live(0.61, 0.97, 1.9), roll: 0.055 * live(0.83, 0.53, 1.7), pitch: 0.02 * live(0.71, 1.13, 2.1), x: 1.5 * live(0.83, 0.53, 1.7), y: 0, z: 0 };
+  const b = Object.fromEntries(Object.entries(sway).map(([n, s]) => [n, s.go((shown[n] + idle[n]) * B, dt)]));
+  const c = (t / 3.6) % 1, air = +$("breathS").value * (c < 0.42 ? 0.5 - 0.5 * Math.cos(Math.PI * c / 0.42) : 0.5 + 0.5 * Math.cos(Math.PI * (c - 0.42) / 0.58));      // in a bit faster than out
+  moved = {};
+  const hips = half !== undefined ? still : turnBy(b.pitch * 0.05, b.yaw * 0.22, -b.roll * 0.12), lean = -b.x * 0.012, chest = turnBy(b.pitch * 0.22 + b.z * 0.009 - air * 0.022, b.yaw * 0.48, b.roll * 0.48 + lean);
+  pose("hips", hips);
+  if (legs.length) plantFeet(V(clamp(b.x * 0.0026 + b.roll * -0.055 + b.yaw * 0.02, -0.05, 0.05), clamp(b.y * 0.0015, -0.014, 0) + air * 0.0012, clamp(-Math.abs(b.pitch) * 0.01 - b.z * 0.0008, -0.02, 0.02)), hips);
+  spine.forEach((n, i) => pose(n, hips.clone().slerp(chest, (i + 1) / (spine.length + 1)))); pose("chest", chest);
+  const head = turnBy(shown.pitch - air * 0.008, shown.yaw, shown.roll + lean * 0.4); pose("neck", chest.clone().slerp(head, 0.45)); pose("head", head);      // the head always looks where you look
+  const wide = 1 + 0.03 * air; bones.chest?.scale.setScalar(wide); for (const o of bones.chest?.children || []) if (o.isBone) o.scale.setScalar(1 / wide);
+  const ar = arms.roll.go((b.roll * 0.25 + lean) * 0.8 - sway.x.v * 0.0025, dt), ap = arms.pitch.go(b.pitch * 0.1 - sway.z.v * 0.002, dt);                    // arms hang loosely and swing after the body
+  const lr = arms.low.go(ar * 1.5 - sway.yaw.v * 0.05, dt), lp = arms.swing.go(ap * 1.4 - 0.16 - sway.yaw.v * 0.03, dt);                      // the forearm follows the upper arm, later and a bit further
+  for (const [s, side] of [["L", 1], ["R", -1]]) {
+    const up = [ap, b.yaw * 0.44, clamp(ar + side * air * 0.03, -0.35, 0.35)]; pose("upperarm" + s, turnBy(...up));
+    const low = turnBy(clamp(lp, -0.5, 0.3), b.yaw * 0.44, clamp(lr + side * air * 0.03, -0.45, 0.45)); pose("lowerarm" + s, low); pose("hand" + s, low);
+  }
+  body.updateMatrixWorld(true); swing(dt);
+  for (const s of "LR") if (face["blink" + s]) face["blink" + s].visible = closed[s];
+  const m = held.smile ? "smile" : held.frown ? "frown" : mouth;
+  for (const n in SHAPES) if (face[n]) face[n].visible = m === n;
+}
+
+// ---------- webcam and tracker ----------
+let lastFrame = -1, lost = 0;
+const mat = new THREE.Matrix4(), eul = new THREE.Euler();
+function track() {
+  const v = $("cam"); if (!tracker || v.readyState < 2 || v.currentTime === lastFrame) return;
+  lastFrame = v.currentTime;
+  const r = tracker.detectForVideo(v, performance.now());
+  if (!r.faceBlendshapes?.length) { if (++lost === 15) note("I can't see your face."); return; }
+  if (lost >= 15) note("Following your face."); lost = 0;
+  const b = Object.fromEntries(r.faceBlendshapes[0].categories.map(c => [c.categoryName, c.score]));
+  eul.setFromRotationMatrix(mat.fromArray(r.facialTransformationMatrixes[0].data), "YXZ");
+  last = { yaw: eul.y, pitch: eul.x, roll: eul.z, x: mat.elements[12], y: mat.elements[13], z: mat.elements[14], eyeL: b.eyeBlinkLeft, eyeR: b.eyeBlinkRight, face: read(b) };
+  for (const n of "xyz") neutral[n] ??= last[n];
+  apply(last);
+}
+function setNeutral() { if (!last) return note("Start the camera first and wait until it sees your face."); neutral = { ...last }; note("Neutral face saved. Following your face."); }
+
+
+// ---------- half body ----------
+if (half !== undefined) {
+  update(0, 0); const size = new THREE.Box3(), low = new THREE.Box3(), v = V();      // in the relaxed pose, arms down
+  for (const x of looks) if (!x.face) for (let i = 0, n = x.mesh.geometry.attributes.position.count; i < n; i += 3) { x.mesh.getVertexPosition(i, v).applyMatrix4(x.mesh.matrixWorld); size.expandByPoint(v); if (v.y < half + 0.06) low.expandByPoint(v); }
+  stand = () => {
+    const wide = 2 * Math.max(size.max.x, -size.min.x) * 1.12, f = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); let tall = (size.max.y - half) * 1.1, far = 0, mid = 0;
+    tall = Math.max(tall, wide / camera.aspect);
+    for (let i = 0; i < 4; i++) { far = tall / 2 / f; mid = half + 0.012 + tall / 2 * (far - low.min.z) / far; }      // the back of the cut looks higher than the front, so it sets the limit
+    camera.position.set(0, mid, far); orbit.target.set(0, mid, 0); orbit.update();
+  };
+  stand();
+}
+
+// ---------- OBS mode: only the character on one plain colour, ready to be captured ----------
+function keyColour() {                                      // the plain colour that looks least like anything on the character
+  const c = document.createElement("canvas"); c.width = c.height = 96; const p = c.getContext("2d", { willReadFrequently: true }), m = looks.find(x => !x.face).real.map; if (!m?.image) return ["Green", "#00ff00"];
+  p.drawImage(m.image, 0, 0, 96, 96); const d = p.getImageData(0, 0, 96, 96).data, tint = (r, g, b) => { const s = r + g + b + 30; return [r / s, g / s]; }, all = [["Green", "#00ff00", 0, 255, 0], ["Magenta", "#ff00ff", 255, 0, 255], ["Blue", "#0000ff", 0, 0, 255]];
+  const near = all.map(([, , r, g, b]) => { const k = tint(r, g, b); let n = 0; for (let i = 0; i < d.length; i += 4) { const q = tint(d[i], d[i + 1], d[i + 2]); if (Math.hypot(q[0] - k[0], q[1] - k[1]) < 0.33) n++; } return n / (d.length / 4); });
+  return all[near[0] < 0.01 ? 0 : near.indexOf(Math.min(...near))];
+}
+const [keyName, key] = keyColour(); document.body.style.setProperty("--key", key);
+let hint = 0;
+function obsMode() {
+  obs = !obs; $("obs").blur(); $("panel").classList.toggle("hidden", obs); $("green").checked = obs; document.body.classList.toggle("green", obs); stand();
+  if (obs && !tracker && !$("start").disabled) $("start").click();
+  clearTimeout(hint); $("big").hidden = !obs; $("big").textContent = obs ? `OBS mode. Chroma key colour: ${keyName}. Press O to go back.` : ""; if (obs) hint = setTimeout(() => { $("big").hidden = true; }, 5000);
+}
+$("obs").onclick = obsMode;
+
+$("mirror").onchange = e => document.body.classList.toggle("mirror", e.target.checked);
+$("green").onchange = e => document.body.classList.toggle("green", e.target.checked);
+addEventListener("keydown", e => { if (e.repeat) return; if (e.key === "n") setNeutral(); if (e.key === "o") obsMode(); if (e.key === "1") held.smile = true; if (e.key === "2") held.frown = true; if (e.key === "h") $("panel").classList.toggle("hidden"); });
+
+addEventListener("keyup", e => { if (e.key === "1") held.smile = false; if (e.key === "2") held.frown = false; });
+addEventListener("blur", () => { held.smile = held.frown = false; });
+
+const clock = new THREE.Timer();
+renderer.setAnimationLoop(() => { clock.update(); const dt = Math.min(clock.getDelta(), 0.1); track(); update(dt, clock.getElapsed()); draw(); });
+if (!wanted) note("Character ready. Press Start camera.");
+Promise.all(Object.values(files)).then(() => { done = true; $("bar").hidden = true; say(""); });
+window.facecam = { half, key: keyName, obsMode, apply, setNeutral, NAMES, get state() { return { last, neutral, closed: { ...closed }, mouth, shown: { ...shown } }; }, bones: Object.keys(bones), faces: Object.keys(face), strands, where: n => bones[n].getWorldPosition(V()).toArray(), step: (dt, t, look = true) => { update(dt, t); if (look) draw(); } };
+</script>
+</body>
+</html>

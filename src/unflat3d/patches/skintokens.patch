@@ -1,0 +1,26 @@
+diff --git a/src/model/tokenrig.py b/src/model/tokenrig.py
+index ab35e3f..fafd276 100755
+--- a/src/model/tokenrig.py
++++ b/src/model/tokenrig.py
+@@ -106,7 +106,7 @@ class TokenRig(ModelSpec):
+         llm_config.torch_dtype = torch.bfloat16
+         llm_config.pre_norm = True
+         self.llm_config = llm_config
+-        self.transformer = AutoModelForCausalLM.from_config(config=llm_config, attn_implementation="flash_attention_2").to(torch.bfloat16)
++        self.transformer = AutoModelForCausalLM.from_config(config=llm_config, attn_implementation="sdpa").to(torch.bfloat16)
+         
+         self.output_proj = nn.Sequential(
+             nn.Linear(self.mesh_encoder.width, self.hidden_size),
+diff --git a/src/server/bpy_server.py b/src/server/bpy_server.py
+index 913eac2..e8234fe 100755
+--- a/src/server/bpy_server.py
++++ b/src/server/bpy_server.py
+@@ -61,7 +61,7 @@ def run():
+         response.content_type = 'application/octet-stream'  # type: ignore
+         return payload
+     
+-    def run_server(): bottle.run(app, host='0.0.0.0', port=BPY_PORT, server='tornado')
++    def run_server(): bottle.run(app, host='127.0.0.1', port=BPY_PORT, server='tornado')
+     threading.Thread(target=run_server, daemon=False).start()
+     
+     while True:
