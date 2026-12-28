@@ -1,3 +1,4 @@
+# Author: nandapermana
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
@@ -7,6 +8,7 @@ name = "unflat-3d"
 version = "0.1.0"
 description = "Turn one anime picture into a rigged 3D avatar that follows your face through the webcam"
 readme = "README.md"
+authors = [{ name = "nandapermana" }]
 requires-python = ">=3.10"
 dependencies = ["numpy>=2", "pillow>=11"]
 

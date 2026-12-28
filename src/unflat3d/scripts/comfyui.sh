@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: nandapermana
 # Starts ComfyUI on this computer only, without letting it use up all memory.
 #   --cache-ram 8            drops finished models once less than 8 GB is free
 #   --disable-pinned-memory  does not lock RAM for GPU transfers

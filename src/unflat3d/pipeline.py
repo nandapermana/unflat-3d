@@ -1,3 +1,4 @@
+# Author: nandapermana
 """One anime picture in, one webcam avatar out. figurines() draws the candidates, character() turns the chosen one into the finished page."""
 import http.client
 import base64, html, io, json, math, shutil, struct, subprocess, time, urllib.error, urllib.request

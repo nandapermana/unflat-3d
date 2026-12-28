@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: nandapermana
 # Adds a skeleton to a .glb:  rig.sh input.glb output.glb [more SkinTokens options, e.g. --num_beams 3 (less GPU memory)]
 set -e
 [ $# -ge 2 ] || { echo "usage: rig.sh input.glb output.glb [options]"; exit 1; }

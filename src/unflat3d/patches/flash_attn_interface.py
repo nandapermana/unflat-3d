@@ -1,3 +1,4 @@
+# Author: nandapermana
 """Stand-in for the flash-attn package: same call, done by PyTorch's built-in attention (no CUDA build tools needed).
 The SkinTokens code imports this name first, so none of its attention files need editing."""
 import torch.nn.functional as F

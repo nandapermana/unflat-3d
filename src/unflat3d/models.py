@@ -1,3 +1,4 @@
+# Author: nandapermana
 """The AI models: where they come from, where ComfyUI expects them, and how big they are."""
 import os
 import urllib.error

@@ -1,3 +1,4 @@
+# Author: nandapermana
 """Where everything lives. Every place can be changed with an environment variable."""
 import os
 from pathlib import Path

@@ -1,3 +1,4 @@
+# Author: nandapermana
 """Installs ComfyUI, SkinTokens and the models, at the versions this project was made with. Whatever is already there is left alone."""
 import os
 import shutil

@@ -1,3 +1,4 @@
+# Author: nandapermana
 """Makes a light copy of a character for the web: compact numbers and smaller pictures. The original file is not changed."""
 import gzip, hashlib, io, json, struct
 from pathlib import Path

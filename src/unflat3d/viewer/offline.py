@@ -1,3 +1,4 @@
+# Author: nandapermana
 """Packs the page, the face tracker and one character into a single .html file that works without any server."""
 import base64
 import gzip

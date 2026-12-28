@@ -1,3 +1,4 @@
+# Author: nandapermana
 """Shows a character on the webcam page, on this computer only."""
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer

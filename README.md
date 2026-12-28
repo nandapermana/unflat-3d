@@ -125,3 +125,7 @@ Set `COMFYUI_DIR` to use a ComfyUI you already have. `setup` leaves it at its ow
 **UltraTex and FLUX.2 klein 9B are for non-commercial use only**, so avatars made with the default pipeline are too. Every model that `setup` downloads has its own license; check it before you use the results.
 
 This repository includes [three.js](https://github.com/mrdoob/three.js) (MIT) and [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache 2.0) in `src/unflat3d/viewer/lib/`.
+
+## Author
+
+[nandapermana](https://github.com/nandapermana)
