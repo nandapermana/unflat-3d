@@ -6,9 +6,21 @@ Everything runs on your own computer. No paid AI service is used.
 
 ## Examples
 
-![Six figurines made by the tool: three versions of a girl with rabbit ears, and three versions of a girl with pink twin tails](docs/examples.jpg)
+### Input example
 
-Two drawings, three figurines each. You choose one, and it becomes the 3D avatar.
+| | | |
+|---|---|---|
+| ![Drawing of a girl with ram horns](docs/ram-drawing.jpg) | ![Drawing of a girl with pink twin tails](docs/pink-drawing.jpg) | ![Drawing of a girl with rabbit ears](docs/rabbit-drawing.jpg) |
+
+### Output example
+
+![Six figurines made by the tool: three versions of the girl with rabbit ears, and three versions of the girl with pink twin tails](docs/examples.jpg)
+
+### From drawing to avatar
+
+| Before | Figurine | 3D shape | Skeleton | After |
+|---|---|---|---|---|
+| ![Drawing of the girl with ram horns](docs/ram-drawing.jpg) | ![T-pose figurine of the girl with ram horns](docs/ram-figurine.jpg) | ![The girl with ram horns as a grey 3D shape](docs/ram-shape.jpg) | ![The bones inside the girl with ram horns](docs/ram-skeleton.jpg) | ![The girl with ram horns looks around, blinks and smiles](docs/ram-avatar.webp) |
 
 ## Requirements
 
