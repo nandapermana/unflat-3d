@@ -1,10 +1,12 @@
 # Author: nandapermana
 """The AI models: where they come from, where ComfyUI expects them, and how big they are."""
+import json
 import os
+import shutil
 import urllib.error
 import urllib.request
 
-from .config import COMFY
+from .config import COMFY, LITE
 
 HF = "https://huggingface.co/"
 QWEN, PIXAL, D3D, TEX = "Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/", "Comfy-Org/Pixal3D/resolve/main/", "Comfy-Org/Direct3D-v3/resolve/main/", "Comfy-Org/UltraTex/resolve/main/"
@@ -35,6 +37,22 @@ MODELS = [   # (place inside ComfyUI/models, address, bytes)
 def missing():
     """The models that are absent or incomplete."""
     return [m for m in MODELS if not (f := COMFY / "models" / m[0]).exists() or f.stat().st_size != m[2]]
+
+
+def ensure(graph, unload, tell=print, spare=6e9):
+    """Lite mode: downloads the models a workflow uses, right before it runs. When the disk is too full, models that lite mode downloaded earlier are deleted first, the longest unused one first."""
+    if not LITE.exists(): return
+    used = {v for node in graph.values() for v in node["inputs"].values() if isinstance(v, str)}; need = [m for m in MODELS if m[0].split("/")[-1] in used]
+    lacks = [m for m in missing() if m in need]; own = json.loads(LITE.read_text()); names = [m[0] for m in need]
+    if lacks:
+        part = lambda m: (COMFY / "models" / m[0]).with_name(m[0].split("/")[-1] + ".part"); size = sum(m[2] - (part(m).stat().st_size if part(m).exists() else 0) for m in lacks); full = lambda: shutil.disk_usage(COMFY).free < size + spare
+        if full(): unload()
+        for old in [x for x in own if x not in names]:
+            if not full(): break
+            f = COMFY / "models" / old; tell(f"  makes room: {f.name}"); f.unlink(missing_ok=True); own.remove(old); LITE.write_text(json.dumps(own))
+        if full(): raise RuntimeError(f"Not enough disk space: {size / 1e9:.0f} GB of models are needed for this step, {shutil.disk_usage(COMFY).free / 1e9:.0f} GB is free")
+        for m in lacks: tell(f"== getting {m[0].split('/')[-1]} ({m[2] / 1e9:.1f} GB)"); download(*m, tell=lambda s: None); own.append(m[0]); LITE.write_text(json.dumps(own))
+    LITE.write_text(json.dumps([x for x in own if x not in names] + [x for x in own if x in names]))      # most recently used last
 
 
 def download(place, address, size, tell=print):

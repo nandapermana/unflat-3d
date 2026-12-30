@@ -124,6 +124,18 @@ Open the resulting `.html` in Chrome, not inside the notebook, so that it can us
 
 The same calls work in a plain Python script, without the `display` lines.
 
+## Free Google Colab (experimental)
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nandapermana/unflat-3d/blob/main/examples/colab.ipynb)
+
+No graphics card of your own? [examples/colab.ipynb](examples/colab.ipynb) runs on the free T4 GPU in *lite mode*:
+
+- Every model is downloaded when it is needed. When the disk is full, older downloads are deleted first.
+- The repainting model is left out. The front gets its colours from the figurine picture; the sides and the back are plainer than in the full version.
+- It is much slower than on a recent graphics card, and Google can end a free session at any time.
+
+Lite mode also helps on your own computer with little disk space or 16 GB of RAM: `unflat-3d setup --lite`. `unflat-3d setup` switches back to the full version.
+
 ## How it works
 
 | Step | Done by | Result |

@@ -52,17 +52,17 @@ def finish(image, figurine, name, a):
 
 def cmd_setup(a):
     from .setup import setup
-    setup(models=not a.no_models, dry=a.dry_run)
+    setup(models=not a.no_models, dry=a.dry_run, lite=a.lite)
 
 
 def cmd_doctor(a):
     from .models import MODELS, missing
     smi = shutil.which("nvidia-smi") or shutil.which("/usr/lib/wsl/lib/nvidia-smi")      # WSL2 does not always have it on the PATH
     gpu = subprocess.run([smi, "--query-gpu=name,memory.total", "--format=csv,noheader"], capture_output=True, text=True).stdout.strip() if smi else ""
-    lacks = missing(); C, S = config.COMFY, config.SKINTOKENS
+    lite = config.LITE.exists(); lacks = [] if lite else missing(); C, S = config.COMFY, config.SKINTOKENS
     checks = [("NVIDIA GPU", bool(gpu), gpu or "none found"), *((t, bool(shutil.which(t)), shutil.which(t) or "not installed") for t in ("git", "uv", "curl")),
               ("ComfyUI", (C / "main.py").exists() and (C / ".venv/bin/python").exists(), C), ("ComfyUI-GGUF", (C / "custom_nodes/ComfyUI-GGUF").exists(), C / "custom_nodes/ComfyUI-GGUF"),
-              ("SkinTokens", (S / "demo.py").exists() and (S / ".venv/bin/python").exists(), S), ("Models", not lacks, f"{len(MODELS) - len(lacks)} of {len(MODELS)}")]
+              ("SkinTokens", (S / "demo.py").exists() and (S / ".venv/bin/python").exists(), S), ("Models", not lacks, "lite mode, downloaded when needed" if lite else f"{len(MODELS) - len(lacks)} of {len(MODELS)}")]
     for what, ok, text in checks: print(f"{'ok     ' if ok else 'MISSING'}  {what:13} {text}")
     for m in lacks: print(f"           - {m[0]} ({m[2] / 1e9:.1f} GB)")
     return 0 if all(ok for _, ok, _ in checks) else 1
@@ -113,7 +113,7 @@ def parser():
 
     def result(c): c.add_argument("--half", action="store_true", help="upper body only, without legs"); c.add_argument("-o", "--output", help="the finished page (default: NAME.html)")
 
-    c = add("setup", cmd_setup, "install ComfyUI, SkinTokens and the models"); c.add_argument("--no-models", action="store_true", help="skip the model downloads"); c.add_argument("--dry-run", action="store_true", help="only show what would be done")
+    c = add("setup", cmd_setup, "install ComfyUI, SkinTokens and the models"); c.add_argument("--no-models", action="store_true", help="skip the model downloads"); c.add_argument("--lite", action="store_true", help="for free Google Colab or a small disk: download every model when it is needed, and skip repainting"); c.add_argument("--dry-run", action="store_true", help="only show what would be done")
     add("doctor", cmd_doctor, "check that everything is installed")
     c = add("create", cmd_create, "picture to finished avatar"); picture(c); seeds(c); c.add_argument("--pick", type=int, metavar="N", help="use figurine N without asking"); result(c)
     c = add("figurines", cmd_figurines, "only draw the figurines to choose from"); picture(c); seeds(c)

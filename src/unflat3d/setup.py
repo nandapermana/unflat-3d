@@ -4,13 +4,20 @@ import os
 import shutil
 import subprocess
 
-from .config import COMFY, HOME, PATCHES, SKINTOKENS
+from .config import COMFY, HOME, LITE, PATCHES, SKINTOKENS
 from .models import MODELS, download, missing
 
 COMFY_REPO, COMFY_REV = "https://github.com/comfyanonymous/ComfyUI.git", "0044fea85e9e7d1bfadddbcae4140d52c21fbdcc"
 GGUF_REPO, GGUF_REV = "https://github.com/city96/ComfyUI-GGUF.git", "6ea2651e7df66d7585f6ffee804b20e92fb38b8a"
 SKIN_REPO, SKIN_REV = "https://github.com/VAST-AI-Research/SkinTokens.git", "273b691d35989d71cd17ff2895fdc735097b92d1"
 CUDA = "https://download.pytorch.org/whl/"
+
+
+def torch_for_driver():
+    """The newest PyTorch that the NVIDIA driver can run."""
+    smi = shutil.which("nvidia-smi") or shutil.which("/usr/lib/wsl/lib/nvidia-smi"); out = subprocess.run([smi, "--query-gpu=driver_version", "--format=csv,noheader"], capture_output=True, text=True).stdout if smi else ""
+    driver = int(out.split(".")[0]) if out.split(".")[0].strip().isdigit() else 999
+    return ("2.15.0", "cu132") if driver >= 595 else ("2.14.1", "cu130") if driver >= 580 else ("2.14.1", "cu126")
 
 
 def steps():
@@ -30,9 +37,10 @@ def steps():
     busy = COMFY / ".venv/unflat3d_busy"; fresh = not (COMFY / ".venv/bin/python").exists() or busy.exists()
     if not node.exists(): todo.append(("Get the ComfyUI-GGUF node", clone(GGUF_REPO, GGUF_REV, node) + ([] if fresh else [pip(COMFY, "-r", node / "requirements.txt")])))
     if fresh:
+        version, build = torch_for_driver()
         todo.append(("Install the Python packages of ComfyUI", [
             sh("uv", "venv", "--allow-existing", "--python", "3.12", "--managed-python", COMFY / ".venv"), busy.touch,
-            pip(COMFY, "torch==2.15.0", "torchvision", "torchaudio", "--index-url", CUDA + "cu132"),
+            pip(COMFY, "torch==" + version, "torchvision", "torchaudio", "--index-url", CUDA + build),
             pip(COMFY, "-r", "requirements.txt", "-r", node / "requirements.txt"), busy.unlink]))
     if not SKINTOKENS.exists():
         todo.append((f"Get SkinTokens -> {SKINTOKENS}", clone(SKIN_REPO, SKIN_REV, SKINTOKENS,
@@ -47,15 +55,20 @@ def steps():
     return todo
 
 
-def setup(models=True, dry=False):
+def setup(models=True, dry=False, lite=False):
+    """lite = for a small computer or free Google Colab: models are downloaded when they are needed, see models.ensure()"""
     absent = [t for t in ("git", "uv", "curl") if not shutil.which(t)]
     if absent: raise RuntimeError(f"Install these first: {', '.join(absent)}")
-    todo, files = steps(), missing() if models else []; size = sum(m[2] for m in files)
+    todo, files = steps(), missing() if models and not lite else []; size = sum(m[2] for m in files)
     for what, _ in todo: print("-", what)
     if files: print(f"- Download {len(files)} of {len(MODELS)} models, {size / 1e9:.1f} GB")
-    if not todo and not files: print("Everything is already installed."); return
+    if lite: print("- Lite mode: every model is downloaded when it is needed")
     if dry: return
-    HOME.mkdir(parents=True, exist_ok=True); place = COMFY if COMFY.exists() else HOME; free = shutil.disk_usage(place).free
+    HOME.mkdir(parents=True, exist_ok=True)
+    if lite and not LITE.exists(): LITE.write_text("[]")
+    if models and not lite: LITE.unlink(missing_ok=True)
+    if not todo and not files: print("Everything is already installed."); return
+    place = COMFY if COMFY.exists() else HOME; free = shutil.disk_usage(place).free
     if free < size + (25e9 if todo else 0): raise RuntimeError(f"Not enough disk space at {place}: {free / 1e9:.0f} GB free, about {(size + (25e9 if todo else 0)) / 1e9:.0f} GB needed")
     for what, commands in todo:
         print(f"\n== {what}", flush=True)
